@@ -1024,6 +1024,19 @@ class BasicTests(OTNSTestCase):
         ns.node_cmd(n1, 'udp close')
         ns.go(1)
 
+        # a node prints a received UDP payload as-is: here, bytes that are not valid UTF-8.
+        ns.node_cmd(n1, 'udp open')
+        ns.node_cmd(n1, 'udp bind :: 12345')
+        ns.node_cmd(n2, 'udp open')
+        ns.node_cmd(n2, f'udp send {n1_ipaddr} 12345 -x 41a8ff42')
+        output = ns.go(1)
+        output += ns.node_cmd(n2, 'udp close')
+        output += ns.node_cmd(n1, 'udp close')
+        self.assertEqual(1, len(output))
+        self.assertIn(' 4 bytes from ', output[0])
+        self.assertTrue(output[0].endswith(' A\\xa8\\xffB'))
+        ns.go(1)
+
         ns.node_cmd(n1, 'tcp init')
         ns.node_cmd(n1, 'tcp listen :: 12345')
         ns.node_cmd(n2, 'tcp init')

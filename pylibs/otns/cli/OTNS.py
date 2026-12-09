@@ -371,7 +371,9 @@ class OTNS(object):
                 if line == b'':
                     self._on_otns_eof()
 
-                line = line.rstrip(b'\r\n').decode('utf-8')
+                # A node can print arbitrary bytes, e.g. a received UDP payload. Bytes that are not valid
+                # UTF-8 are shown as '\xNN' escapes.
+                line = line.rstrip(b'\r\n').decode('utf-8', errors='backslashreplace')
                 if do_logging:
                     logging.info(f"OTNS >>> {line}")
                 if line == 'Done' or line == 'Started':
