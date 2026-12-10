@@ -47,8 +47,7 @@ crit()
 cleanup()
 {
     debug "caught signal, cleaning up child processes"
-    jobs -p | xargs -r kill
-    wait
+    stop_children
     debug "script exit"
     exit 0
 }
@@ -76,6 +75,23 @@ sudo_command_failed()
 socket_listening()
 {
     [[ -n $(ss --unix --listening --no-header src "$1") ]]
+}
+
+# Succeeds if process $1 is alive (and not a zombie). 'kill -0' is not used for this: a just-started sudo
+# process briefly has root as its real UID, and 'kill -0' by a normal user then fails with "Operation not
+# permitted" although the process is alive.
+process_alive()
+{
+    local stat
+    stat=$(ps -o stat= -p "$1" 2>/dev/null) || return 1
+    [[ -n ${stat} && ${stat} != Z* ]]
+}
+
+# Stops the background otbr-agent (through its sudo parent process), if any, and waits for it.
+stop_children()
+{
+    jobs -p | xargs -r kill 2>/dev/null
+    wait
 }
 
 invalid_args()
@@ -150,12 +166,14 @@ debug "otbr-agent started in background (parent PID=${SUDO_OTBR_PID}) - waiting 
 # wait for otbr-agent to listen on its Unix socket.
 elapsed=0
 while ! socket_listening "${SOCKET_PATH}"; do
-    if ! kill -0 "${SUDO_OTBR_PID}" 2>/dev/null; then
-        crit "otbr-agent exited before socket was ready"
+    if ! process_alive "${SUDO_OTBR_PID}"; then
+        wait "${SUDO_OTBR_PID}"
+        crit "otbr-agent exited (status $?) before socket was ready"
         exit 1
     fi
     if [ "${elapsed}" -ge "$((MAX_WAIT_SEC * 10))" ]; then
-        crit "timed out waiting for otbr-agent socket (${MAX_WAIT_SEC}s)"
+        crit "timed out waiting for otbr-agent socket (${MAX_WAIT_SEC}s) - stopping otbr-agent"
+        stop_children
         exit 1
     fi
     sleep 0.1
@@ -166,6 +184,5 @@ info "starting ot-ctl CLI"
 sudo -n ot-ctl -I "${THREAD_IF_NAME}"
 
 debug "ot-br.sh: ot-ctl CLI exited, cleaning up child processes"
-jobs -p | xargs -r kill
-wait
+stop_children
 debug "ot-br.sh: script exit"
